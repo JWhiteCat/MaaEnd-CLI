@@ -5,14 +5,14 @@
 - **直接复用配置**：读取 `config/mxu-MaaEnd.json` 中的实例、控制器、资源、全局键位与任务选项。
 - **动态解析 `interface.json`**：不硬编码任何 Pipeline 节点名，MaaEnd 更新后自动编译最新 `pipeline_override`、自动加载 `maafw/` 原生 DLL 与多 Agent（`go-service` + `cpp-algo`）。
 - **命令行灵活覆写**：支持只跑指定任务（支持英文任务名或中文名）、跳过任务/前置启游、临时覆写选项。
-- **内置更新**：`update` 子命令从 GitHub Releases 拉取最新版覆盖发行文件，严格保护 `config/`、`debug/`、`cache/`、`cli/`、`MaaEnd/`。
+- **内置更新**：`update` 子命令从 GitHub Releases 拉取最新版覆盖发行文件，严格保护 `config/`、`debug/`、`cache/`、`MaaEnd-CLI/`、`MaaEnd/`。
 
 ## 常用命令
 
-在 `d:\GameScripts\MaaEnd\cli` 目录下（或在任意目录加上 `--project d:\GameScripts\MaaEnd\cli`）：
+将本仓库放在 MaaEnd 安装目录下的 `MaaEnd-CLI/` 子目录中（或通过 `--root <MaaEnd目录>` 指定安装根目录），在 `MaaEnd-CLI` 目录下运行（或在任意目录加上 `--project <MaaEnd-CLI目录>`）：
 
 ```powershell
-# 1. 查看 MXU 中配置的所有实例
+# 1. 查看 MXU 中配置的所有实例（含实例 ID）
 uv run maaend-cli instances
 
 # 2. 查看某个实例里的任务（或 --all 查看全部可用任务）
@@ -46,15 +46,15 @@ uv run maaend-cli update --force-kill
 
 ### 1. 直接调用 `.venv` 入口与编码/快速失败参数
 
-在脚本或自动化工具中可直接调用虚拟环境中的 `maaend-cli.exe`（省去 `uv run` 启动开销）。为避免重定向日志或传入中文实例名时出现 GBK 编码问题，推荐显式开启 UTF-8 并通过 `maaend-cli instances` 查到的**实例 ID**（如 `eu1rvp0`）指定实例：
+在脚本或自动化工具中可直接调用虚拟环境中的 `.\.venv\Scripts\maaend-cli.exe`（省去 `uv run` 启动开销）。为避免重定向日志或传入中文实例名时出现 GBK 编码问题，推荐显式开启 UTF-8，并通过 `maaend-cli instances` 查到的**实例 ID** 指定实例：
 
 ```powershell
 $env:PYTHONUTF8 = "1"
 $env:PYTHONIOENCODING = "utf-8"
 
-# 游戏或云终末地（MaaEnd CloudShell）已登录在场时，单跑指定任务并在首个错误处立即中止
-D:\GameScripts\MaaEnd\cli\.venv\Scripts\maaend-cli.exe run `
-  -i eu1rvp0 `
+# 在 MaaEnd-CLI 目录下，游戏或云终末地（MaaEnd CloudShell）已登录在场时，单跑指定任务并在首个错误处立即中止
+.\.venv\Scripts\maaend-cli.exe run `
+  -i <实例ID> `
   -t AutoMission `
   --skip-pretask `
   --stop-on-error
@@ -72,9 +72,10 @@ D:\GameScripts\MaaEnd\cli\.venv\Scripts\maaend-cli.exe run `
 $env:PYTHONUTF8 = "1"
 $env:PYTHONIOENCODING = "utf-8"
 
-$p = Start-Process -FilePath "D:\GameScripts\MaaEnd\cli\.venv\Scripts\maaend-cli.exe" `
-    -ArgumentList @("run", "-i", "eu1rvp0", "-t", "AutoMission", "--skip-pretask", "--stop-on-error") `
-    -WorkingDirectory "D:\GameScripts\MaaEnd\cli" `
+$cliDir = "<MaaEnd-CLI目录>"
+$p = Start-Process -FilePath (Join-Path $cliDir ".venv\Scripts\maaend-cli.exe") `
+    -ArgumentList @("run", "-i", "<实例ID>", "-t", "AutoMission", "--skip-pretask", "--stop-on-error") `
+    -WorkingDirectory $cliDir `
     -RedirectStandardOutput ".\run.out.log" `
     -RedirectStandardError ".\run.err.log" `
     -WindowStyle Hidden -PassThru
@@ -86,29 +87,29 @@ Set-Content -Path ".\run.done" -Value "EXIT=$code"
 
 ### 3. 运行日志与排障定位
 
-`maaend-cli run` 会自动按控制器加载对应资源层（例如 `CloudWeb` 依次加载 `resource` → `resource_cloud` → `resource_cloud_web`）并拉起 `go-service.exe` 与 `cpp-algo.exe`。遇到失败或卡死时，按以下顺序排查：
+`maaend-cli run` 会自动按控制器加载对应资源层（例如 `CloudWeb` 依次加载 `resource` → `resource_cloud` → `resource_cloud_web`）并拉起 `go-service.exe` 与 `cpp-algo.exe`。遇到失败或卡死时，按以下顺序查看 MaaEnd 安装目录下的调试产物：
 
-- `D:\GameScripts\MaaEnd\debug\go-service.log`：Go Agent 日志（如 `AutoMissionMatchQuest` 任务/步骤匹配、`AutoMissionExecuteQuest` 坐标与节点分发、`AutoFight`、`PuzzleSolver` 识别明细）。
-- `D:\GameScripts\MaaEnd\debug\maafw.log`：MaaFramework 底层执行日志（节点流转、`TemplateMatch` 得分、OCR 识别结果与框选坐标、识别超时节点名）。
-- `D:\GameScripts\MaaEnd\debug\on_error\*.png`：节点识别超时或执行出错时自动保存的现场截图。
+- `<MaaEnd目录>\debug\go-service.log`：Go Agent 日志（如 `AutoMissionMatchQuest` 任务/步骤匹配、`AutoMissionExecuteQuest` 坐标与节点分发、`AutoFight`、`PuzzleSolver` 识别明细）。
+- `<MaaEnd目录>\debug\maafw.log`：MaaFramework 底层执行日志（节点流转、`TemplateMatch` 得分、OCR 识别结果与框选坐标、识别超时节点名）。
+- `<MaaEnd目录>\debug\on_error\*.png`：节点识别超时或执行出错时自动保存的现场截图。
 
-### 4. 复用 `cli\.venv` 的 MaaFW Python 环境做辅助操作与离线校验
+### 4. 复用 `.venv` 的 MaaFW Python 环境做辅助操作与离线校验
 
-`D:\GameScripts\MaaEnd\cli\.venv\Scripts\python.exe` 已安装 MaaFramework Python 绑定，适合在 `maaend-cli` 之外做轻量级辅助排障（调用前需设置 `MAAFW_BINARY_PATH=D:\GameScripts\MaaEnd\maafw`，且 `Library.open(...)` 需传入 `pathlib.Path` 对象）：
+`MaaEnd-CLI\.venv\Scripts\python.exe` 已安装 MaaFramework Python 绑定，适合在 `maaend-cli` 之外做轻量级辅助排障（调用前需设置 `MAAFW_BINARY_PATH=<MaaEnd目录>\maafw`，且 `Library.open(...)` 需传入 `pathlib.Path` 对象）：
 
 #### 离线校验资源包加载（无需启动游戏）
 
-修改 `resource/` 或 `resource_cloud_web/` 下的管线后，可快速验证全部资源层能被 MaaFW 正常合并加载且关键节点存在：
+修改 `resource/` 或 `resource_cloud_web/` 下的管线后，可在 `MaaEnd-CLI` 目录下用 `.\.venv\Scripts\python.exe` 快速验证全部资源层能被 MaaFW 正常合并加载且关键节点存在：
 
 ```python
 import os
 from pathlib import Path
 
-os.environ["MAAFW_BINARY_PATH"] = r"D:\GameScripts\MaaEnd\maafw"
+rt = Path("..").resolve()  # MaaEnd 安装根目录
+os.environ["MAAFW_BINARY_PATH"] = str(rt / "maafw")
 from maa.library import Library
 from maa.resource import Resource
 
-rt = Path(r"D:\GameScripts\MaaEnd")
 Library.open(rt / "maafw")
 
 res = Resource()
@@ -129,13 +130,14 @@ print("Loaded nodes:", len(res.node_list))
 import os
 from pathlib import Path
 
-os.environ["MAAFW_BINARY_PATH"] = r"D:\GameScripts\MaaEnd\maafw"
+rt = Path("..").resolve()  # MaaEnd 安装根目录
+os.environ["MAAFW_BINARY_PATH"] = str(rt / "maafw")
 from maa.library import Library
 from maa.toolkit import Toolkit
 from maa.controller import Win32Controller
 from maa.define import MaaWin32ScreencapMethodEnum, MaaWin32InputMethodEnum
 
-Library.open(Path(r"D:\GameScripts\MaaEnd\maafw"))
+Library.open(rt / "maafw")
 win = [w for w in Toolkit.find_desktop_windows() if w.class_name == "MaaEnd.CloudShell"][0]
 ctrl = Win32Controller(
     hWnd=win.hwnd,

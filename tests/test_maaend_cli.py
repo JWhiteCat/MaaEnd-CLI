@@ -41,6 +41,7 @@ def test_protected_paths_and_zip_extraction(tmp_path: Path):
     assert is_protected_path("debug/maafw.log")
     assert is_protected_path("cache/etag.json")
     assert is_protected_path("cli/pyproject.toml")
+    assert is_protected_path("MaaEnd-CLI/pyproject.toml")
     assert is_protected_path("MaaEnd/.git/config")
     assert is_protected_path("../escape.txt")
     assert not is_protected_path("interface.json")

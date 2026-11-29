@@ -20,7 +20,7 @@ from maaend_cli.updater import (
 
 
 def _default_root() -> Path:
-    """Default to parent of `cli/` if `interface.json` lives there, otherwise cwd."""
+    """Default to parent of `MaaEnd-CLI/` if `interface.json` lives there, otherwise cwd."""
     pkg_parent = Path(__file__).resolve().parents[3]
     if (pkg_parent / "interface.json").is_file():
         return pkg_parent
@@ -296,7 +296,7 @@ def cmd_update(
     force_kill: bool,
     dry_run: bool,
 ) -> None:
-    """Check and update MaaEnd release files from GitHub Releases (preserves config/, debug/, cli/)."""
+    """Check and update MaaEnd release files from GitHub Releases (preserves config/, debug/, MaaEnd-CLI/)."""
     root: Path = ctx.obj["root"]
     local_ver = read_local_version(root)
     proxy_url = None if no_proxy else _resolve_proxy(proxy, root, ctx.obj["config_path"])

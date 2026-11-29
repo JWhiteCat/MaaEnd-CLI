@@ -25,6 +25,7 @@ PROTECTED_TOP_LEVEL = {
     "debug",
     "cache",
     "cli",
+    "maaend-cli",
     "maaend",  # source git repo if present (case-insensitive on Windows)
     "agents.md",
     "essenceinventory.json",
