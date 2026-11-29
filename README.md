@@ -38,4 +38,112 @@ uv run maaend-cli update
 uv run maaend-cli update --force-kill
 ```
 
-> **提示**：使用 `Win32-Front` 控制器时，需要以**管理员权限**运行终端（或在 Windows 任务计划程序中勾选「使用最高权限运行」）。
+> **提示**：
+> - 使用 `Win32-Front` 控制器时，需要以**管理员权限**运行终端（或在 Windows 任务计划程序中勾选「使用最高权限运行」）。
+> - 使用 `Win32` / `CloudWeb`（`MaaEnd.CloudShell`）等桌面窗口控制器时，必须在**交互式桌面会话**中运行（如普通终端、计划任务交互会话或 `windows-mcp`）；无桌面会话（如 Session 0 / 无头环境）下无法枚举到目标窗口。
+
+## 进阶用法：自动化调度与联调排障
+
+### 1. 直接调用 `.venv` 入口与编码/快速失败参数
+
+在脚本或自动化工具中可直接调用虚拟环境中的 `maaend-cli.exe`（省去 `uv run` 启动开销）。为避免重定向日志或传入中文实例名时出现 GBK 编码问题，推荐显式开启 UTF-8 并通过 `maaend-cli instances` 查到的**实例 ID**（如 `eu1rvp0`）指定实例：
+
+```powershell
+$env:PYTHONUTF8 = "1"
+$env:PYTHONIOENCODING = "utf-8"
+
+# 游戏或云终末地（MaaEnd CloudShell）已登录在场时，单跑指定任务并在首个错误处立即中止
+D:\GameScripts\MaaEnd\cli\.venv\Scripts\maaend-cli.exe run `
+  -i eu1rvp0 `
+  -t AutoMission `
+  --skip-pretask `
+  --stop-on-error
+```
+
+- `--skip-pretask`：跳过启游等前置任务，适合窗口已打开时逐个验证或连续补跑任务。
+- `--stop-on-error`：任意任务失败后立即停止并向进程返回非 0 退出码，便于逐项排障与脚本判错。
+- 若需临时切换控制器或资源，可追加 `--controller CloudWeb --resource 官服`。
+
+### 2. PowerShell 后台运行、日志重定向与退出码回收
+
+对耗时较长的任务（如全套日常或 `AutoMission`），推荐用隐藏窗口后台启动并把标准输出/错误重定向到日志文件，通过缓存 `$p.Handle` 确保 `$p.ExitCode` 不为 `$null`，结束后写入 `.done` 标记文件：
+
+```powershell
+$env:PYTHONUTF8 = "1"
+$env:PYTHONIOENCODING = "utf-8"
+
+$p = Start-Process -FilePath "D:\GameScripts\MaaEnd\cli\.venv\Scripts\maaend-cli.exe" `
+    -ArgumentList @("run", "-i", "eu1rvp0", "-t", "AutoMission", "--skip-pretask", "--stop-on-error") `
+    -WorkingDirectory "D:\GameScripts\MaaEnd\cli" `
+    -RedirectStandardOutput ".\run.out.log" `
+    -RedirectStandardError ".\run.err.log" `
+    -WindowStyle Hidden -PassThru
+$null = $p.Handle
+$p.WaitForExit()
+$code = if ($null -ne $p.ExitCode) { $p.ExitCode } else { 1 }
+Set-Content -Path ".\run.done" -Value "EXIT=$code"
+```
+
+### 3. 运行日志与排障定位
+
+`maaend-cli run` 会自动按控制器加载对应资源层（例如 `CloudWeb` 依次加载 `resource` → `resource_cloud` → `resource_cloud_web`）并拉起 `go-service.exe` 与 `cpp-algo.exe`。遇到失败或卡死时，按以下顺序排查：
+
+- `D:\GameScripts\MaaEnd\debug\go-service.log`：Go Agent 日志（如 `AutoMissionMatchQuest` 任务/步骤匹配、`AutoMissionExecuteQuest` 坐标与节点分发、`AutoFight`、`PuzzleSolver` 识别明细）。
+- `D:\GameScripts\MaaEnd\debug\maafw.log`：MaaFramework 底层执行日志（节点流转、`TemplateMatch` 得分、OCR 识别结果与框选坐标、识别超时节点名）。
+- `D:\GameScripts\MaaEnd\debug\on_error\*.png`：节点识别超时或执行出错时自动保存的现场截图。
+
+### 4. 复用 `cli\.venv` 的 MaaFW Python 环境做辅助操作与离线校验
+
+`D:\GameScripts\MaaEnd\cli\.venv\Scripts\python.exe` 已安装 MaaFramework Python 绑定，适合在 `maaend-cli` 之外做轻量级辅助排障（调用前需设置 `MAAFW_BINARY_PATH=D:\GameScripts\MaaEnd\maafw`，且 `Library.open(...)` 需传入 `pathlib.Path` 对象）：
+
+#### 离线校验资源包加载（无需启动游戏）
+
+修改 `resource/` 或 `resource_cloud_web/` 下的管线后，可快速验证全部资源层能被 MaaFW 正常合并加载且关键节点存在：
+
+```python
+import os
+from pathlib import Path
+
+os.environ["MAAFW_BINARY_PATH"] = r"D:\GameScripts\MaaEnd\maafw"
+from maa.library import Library
+from maa.resource import Resource
+
+rt = Path(r"D:\GameScripts\MaaEnd")
+Library.open(rt / "maafw")
+
+res = Resource()
+assert res.post_bundle(rt / "resource").wait().succeeded
+assert res.post_bundle(rt / "resource_cloud").wait().succeeded
+assert res.post_bundle(rt / "resource_cloud_web").wait().succeeded
+print("Loaded nodes:", len(res.node_list))
+```
+
+#### 连接 `CloudWeb` 窗口截屏与前置辅助操作
+
+可直接使用 `Win32Controller`（`PrintWindow` + `PostMessage`）绑定 `MaaEnd.CloudShell` 窗口，用于：
+- **现场截屏**：调用 `ctrl.post_screencap().wait()` 读取 `ctrl.cached_image`（BGR 格式 `720×1280`）保存 PNG，排查识别失败或卡点；
+- **配合 `Tasker` 做任务前置切换**：如在调用 `maaend-cli run -t AutoMission` 前，绑定 `Resource` + `Win32Controller` 打开任务面板、用 OCR 翻页定位并点击「开始追踪」，再执行 `SceneAnyEnterWorld` 回到大世界；
+- **临时脱困或按键/拖拽验证**：通过 `post_click`、`post_click_key`、`post_key_down/up`、`post_swipe` 或 `post_touch_down(x, y, contact, pressure)` / `post_touch_move(x, y, contact, pressure)` / `post_touch_up(contact)` 进行针对性验证（注意 Python 绑定中触控坐标在前、`contact` 和 `pressure` 在后）。
+
+```python
+import os
+from pathlib import Path
+
+os.environ["MAAFW_BINARY_PATH"] = r"D:\GameScripts\MaaEnd\maafw"
+from maa.library import Library
+from maa.toolkit import Toolkit
+from maa.controller import Win32Controller
+from maa.define import MaaWin32ScreencapMethodEnum, MaaWin32InputMethodEnum
+
+Library.open(Path(r"D:\GameScripts\MaaEnd\maafw"))
+win = [w for w in Toolkit.find_desktop_windows() if w.class_name == "MaaEnd.CloudShell"][0]
+ctrl = Win32Controller(
+    hWnd=win.hwnd,
+    screencap_method=MaaWin32ScreencapMethodEnum.PrintWindow,
+    mouse_method=MaaWin32InputMethodEnum.PostMessage,
+    keyboard_method=MaaWin32InputMethodEnum.PostMessage,
+)
+assert ctrl.post_connection().wait().succeeded
+assert ctrl.post_screencap().wait().succeeded
+print("Captured frame:", ctrl.cached_image.shape)
+```
